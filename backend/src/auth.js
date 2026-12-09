@@ -214,43 +214,10 @@ router.get("/me", async (req, res) => {
   });
 });
 
-router.put("/employees/:id/break-allowance", canManageEmployees, async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { dailyBreakAllowanceMinutes } = req.body || {};
-
-    if (!id) {
-      return res.status(400).json({ error: "Employee ID is required." });
-    }
-    if (dailyBreakAllowanceMinutes === undefined || dailyBreakAllowanceMinutes === null) {
-      return res.status(400).json({ error: "Daily break allowance minutes is required." });
-    }
-    if (dailyBreakAllowanceMinutes < 0) {
-      return res.status(400).json({ error: "Daily break allowance must be a positive number." });
-    }
-
-    const employee = await db.updateEmployeeBreakAllowance(id, dailyBreakAllowanceMinutes);
-    if (!employee) {
-      return res.status(404).json({ error: "Employee not found." });
-    }
-
-    res.json({
-      id: employee.id,
-      username: employee.username,
-      fullName: employee.fullName,
-      role: employee.role,
-      dailyBreakAllowanceMinutes: employee.dailyBreakAllowanceMinutes,
-    });
-  } catch (err) {
-    res.status(500).json({ error: err.message || 'Internal error' });
-  }
-});
-
 // Microsoft OAuth Login
 router.get("/microsoft/login", async (req, res) => {
   try {
     const redirectTo = getMicrosoftOAuthRedirectUrl(req);
-    console.log("Microsoft OAuth redirect configured to:", redirectTo);
 
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'azure',
@@ -267,7 +234,6 @@ router.get("/microsoft/login", async (req, res) => {
     }
 
     if (data.url) {
-      console.log("Redirecting to Microsoft OAuth URL:", data.url);
       res.redirect(data.url);
     } else {
       console.error("No OAuth URL returned from Supabase");
@@ -289,13 +255,11 @@ router.post("/microsoft/sync", async (req, res) => {
       return res.status(400).json({ error: "Missing required fields: email and microsoftUserId" });
     }
 
-    console.log("Syncing Microsoft user:", { email, hasAccessToken: !!accessToken, microsoftUserId: microsoftUserId.substring(0, 8) + '...' });
     
     // Try to find existing employee by email
     let employee = await db.findEmployeeByEmail(email);
 
     if (employee) {
-      console.log("Found existing employee, linking Microsoft account:", employee.id);
       // Link Microsoft account to existing employee while preserving the backend-managed username.
       await db.updateEmployee(employee.id, {
         username: employee.username,
@@ -321,7 +285,6 @@ router.post("/microsoft/sync", async (req, res) => {
         loggedInAt: req.session.loginAt,
       });
     } else {
-      console.log("Creating new employee account from Microsoft login");
       // Create new employee account
       const employees = await db.getEmployees();
       const role = employees.length === 0 ? "admin" : "employee";
@@ -350,7 +313,6 @@ router.post("/microsoft/sync", async (req, res) => {
         dailyBreakAllowanceMinutes: 60,
       });
 
-      console.log("Created new employee account:", { id: employee.id, username: finalUsername, role });
 
       req.session.employeeId = employee.id;
       req.session.userId = employee.id;

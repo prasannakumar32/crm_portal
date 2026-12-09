@@ -174,8 +174,6 @@ function createPageShell(title, contentHtml) {
         <div class="nav-title${state.page === "timeoff" ? " active" : ""}" data-page="timeoff"><span>Leave Requests</span></div>
         <div class="nav-title${state.page === "holidays" ? " active" : ""}" data-page="holidays"><span>Upcoming Holidays</span></div>
         <div class="nav-title${state.page === "tasks" ? " active" : ""}" data-page="tasks"><span>Tasks</span></div>
-        <div class="nav-section-title">Settings</div>
-        <div class="nav-title${state.page === "work-schedules" ? " active" : ""}" data-page="work-schedules"><span>Work Schedules</span></div>
         ${isAdmin ? `<div class="nav-section-title">Admin</div>
         <div class="nav-title${state.page === "user-management" ? " active" : ""}" data-page="user-management"><span>Employee Management</span></div>` : ""}
       </nav>
@@ -589,17 +587,6 @@ async function handleMicrosoftCallback() {
     const accessToken = searchParams.get("access_token") || hashParams.get("access_token");
     const error = searchParams.get("error") || hashParams.get("error");
     const errorDescription = searchParams.get("error_description") || hashParams.get("error_description") || "Unknown OAuth error";
-
-    console.log("[Microsoft OAuth] Callback payload", {
-      href: location.href,
-      search: location.search,
-      hash: location.hash,
-      error,
-      errorDescription,
-      accessTokenLength: accessToken ? accessToken.length : 0,
-      accessTokenPreview: accessToken ? `${accessToken.slice(0, 30)}...` : null,
-    });
-
     if (error) {
       console.error("[Microsoft OAuth] Callback returned an OAuth error", { error, errorDescription, href: location.href });
       setError(`Microsoft sign-in failed: ${errorDescription}`);
@@ -613,17 +600,14 @@ async function handleMicrosoftCallback() {
     }
     
     // Use the access token to get user info from Supabase
-    console.log("[Microsoft OAuth] Fetching user info with access token");
     const userInfo = await apiJson("/api/auth/microsoft/userinfo", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ accessToken }),
     });
     
-    console.log("[Microsoft OAuth] Got user info:", { email: userInfo.email, fullName: userInfo.fullName });
     
     // Sync with our backend
-    console.log("[Microsoft OAuth] Syncing with backend");
     const data = await apiJson("/api/auth/microsoft/sync", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -635,7 +619,6 @@ async function handleMicrosoftCallback() {
       }),
     });
     
-    console.log("[Microsoft OAuth] Sync successful, logged in as:", data.username);
     
     state.employee = data;
     state.user = state.employee;
@@ -797,24 +780,6 @@ function attachDashboardListeners() {
     });
   }
 
-  const scheduleButton = document.getElementById("new-schedule");
-  if (scheduleButton) {
-    scheduleButton.addEventListener("click", (event) => {
-      event.preventDefault();
-      openScheduleModal(null);
-    });
-  }
-
-  if (!scheduleButton) {
-    document.body.addEventListener("click", (event) => {
-      const target = event.target.closest("#new-schedule");
-      if (target) {
-        event.preventDefault();
-        openScheduleModal(null);
-      }
-    });
-  }
-
   const closeModal = document.getElementById("close-leave-modal");
   if (closeModal) closeModal.addEventListener("click", closeLeaveModal);
   const cancelModal = document.getElementById("cancel-leave");
@@ -824,63 +789,6 @@ function attachDashboardListeners() {
   if (leaveOverlay) {
     leaveOverlay.addEventListener("click", (event) => {
       if (event.target === leaveOverlay) closeLeaveModal();
-    });
-  }
-
-  const scheduleClose = document.getElementById("close-schedule-modal");
-  if (scheduleClose) scheduleClose.addEventListener("click", closeScheduleModal);
-  const scheduleCancel = document.getElementById("cancel-schedule");
-  if (scheduleCancel) scheduleCancel.addEventListener("click", closeScheduleModal);
-
-  const scheduleOverlay = document.getElementById("schedule-modal");
-  if (scheduleOverlay) {
-    scheduleOverlay.addEventListener("click", (event) => {
-      if (event.target === scheduleOverlay) closeScheduleModal();
-    });
-  }
-
-  const scheduleForm = document.getElementById("schedule-form");
-  if (scheduleForm) {
-    scheduleForm.addEventListener("submit", (event) => {
-      event.preventDefault();
-      const scheduleId = Number(document.getElementById("schedule-id").value || Date.now());
-      const nextRecord = {
-        id: scheduleId || Date.now(),
-        name: document.getElementById("schedule-name").value.trim(),
-        date: document.getElementById("schedule-date").value,
-        shift: document.getElementById("schedule-shift").value || "Morning",
-        start: document.getElementById("schedule-start").value,
-        end: document.getElementById("schedule-end").value,
-        location: document.getElementById("schedule-location").value.trim() || state.user?.location || "Australia",
-        assigned: document.getElementById("schedule-assigned").value.trim() || state.user?.fullName || "Team",
-        status: document.getElementById("schedule-status").value || "Confirmed",
-      };
-      if (!nextRecord.name || !nextRecord.date || !nextRecord.start || !nextRecord.end || !nextRecord.location || !nextRecord.assigned) return;
-      const existing = state.scheduleData.find((row) => row.id === nextRecord.id);
-      if (existing) {
-        Object.assign(existing, nextRecord);
-      } else {
-        state.scheduleData.push(nextRecord);
-      }
-      saveSchedules();
-      closeScheduleModal();
-      if (state.page === "work-schedules") renderWorkSchedules();
-    });
-  }
-
-  const scheduleActions = document.querySelectorAll("[data-action='edit-schedule'], [data-action='delete-schedule']");
-  for (const button of scheduleActions) {
-    button.addEventListener("click", () => {
-      const scheduleId = Number(button.dataset.id);
-      const schedule = state.scheduleData.find((row) => row.id === scheduleId);
-      if (!schedule) return;
-      if (button.dataset.action === "edit-schedule") {
-        openScheduleModal(schedule);
-        return;
-      }
-      state.scheduleData = state.scheduleData.filter((row) => row.id !== scheduleId);
-      saveSchedules();
-      renderWorkSchedules();
     });
   }
 
@@ -1158,10 +1066,6 @@ async function performAction(endpoint, extraPayload = {}) {
     });
     state.status = data.status;
     state.todayEvents = data.today;
-    // Break allowance is temporarily disabled.
-    // if (data.breakAllowance) {
-    //   state.breakAllowance = data.breakAllowance;
-    // }
     updateDashboardValues();
     await loadHistory();
   } catch (err) {
@@ -1431,31 +1335,6 @@ function createEmployeeManagementTemplate() {
             </form>
           </div>
         </div>
-        <!-- Break allowance form is temporarily disabled. Restore this block when needed.
-        <div class="task-modal-overlay" id="break-allowance-modal" style="display:none;">
-          <div class="task-modal-card">
-            <div class="task-modal-header">
-              <h3>Edit Break Allowance</h3>
-              <button class="icon-button" id="close-break-allowance-modal" type="button">×</button>
-            </div>
-            <form id="break-allowance-form">
-              <input type="hidden" id="break-allowance-user-id" />
-              <div class="form-section">
-                <h4 class="form-section-title">Break Time Settings</h4>
-                <div class="form-grid">
-                  <label class="field-block full-width"><span>Daily Break Allowance (minutes)</span><input id="break-allowance-minutes" type="number" min="0" max="480" placeholder="60" /></label>
-                </div>
-              </div>
-              <div class="form-section">
-                <div class="form-grid form-actions-grid">
-                  <button class="btn btn-ghost" type="button" id="cancel-break-allowance">Cancel</button>
-                  <button class="btn btn-primary" type="submit" id="submit-break-allowance">Update Allowance</button>
-                </div>
-              </div>
-            </form>
-          </div>
-        </div>
-        -->
       `;
 }
 
@@ -1579,38 +1458,6 @@ function updateUserManagementListeners() {
     });
   }
 
-  // Break allowance is temporarily disabled.
-  // Re-enable later by restoring the edit buttons, modal markup, and submit handler.
-  // const editBreakButtons = document.querySelectorAll("[data-action='edit-break-allowance']");
-  // for (const btn of editBreakButtons) {
-  //   btn.addEventListener("click", () => {
-  //     const userId = btn.dataset.id;
-  //     const currentAllowance = btn.dataset.breakAllowance || 60;
-  //     openBreakAllowanceModal(userId, currentAllowance);
-  //   });
-  // }
-  // const breakAllowanceForm = document.getElementById("break-allowance-form");
-  // if (breakAllowanceForm) {
-  //   breakAllowanceForm.addEventListener("submit", async (event) => {
-  //     event.preventDefault();
-  //     const userId = document.getElementById("break-allowance-user-id").value;
-  //     const dailyBreakAllowanceMinutes = parseInt(document.getElementById("break-allowance-minutes").value) || 60;
-  //     if (!userId) {
-  //       alert("Employee ID is required.");
-  //       return;
-  //     }
-  //     try {
-  //       await updateEmployeeBreakAllowance(userId, dailyBreakAllowanceMinutes);
-  //       await loadEmployees();
-  //       closeBreakAllowanceModal();
-  //       if (state.page === "user-management") renderEmployeeManagement();
-  //     } catch (error) {
-  //       console.error("Failed to update break allowance:", error);
-  //       alert(error.error || "Failed to update break allowance. Please try again.");
-  //     }
-  //   });
-  // }
-
   const userForm = document.getElementById("user-form");
   if (userForm) {
     userForm.addEventListener("submit", async (event) => {
@@ -1623,7 +1470,6 @@ function updateUserManagementListeners() {
         role: document.getElementById("user-role").value,
         location: document.getElementById("user-location").value || null,
         timezone: document.getElementById("user-timezone").value || null,
-        dailyBreakAllowanceMinutes: 60,
       };
 
       if (!payload.fullName || !payload.username || (!employeeId && !payload.password)) {
@@ -1678,7 +1524,6 @@ function openUserModal(user = null) {
   const roleInput = document.getElementById("user-role");
   const locationInput = document.getElementById("user-location");
   const timezoneInput = document.getElementById("user-timezone");
-  const breakAllowanceInput = document.getElementById("user-break-allowance");
   const idInput = document.getElementById("user-id");
   const modalTitle = document.getElementById("user-modal-title");
   const submitButton = document.getElementById("submit-user");
@@ -1695,32 +1540,10 @@ function openUserModal(user = null) {
   if (roleInput) roleInput.value = user?.role === "user" ? "employee" : (user?.role || "employee");
   if (locationInput) locationInput.value = user?.location || state.user?.location || "";
   if (timezoneInput) timezoneInput.value = user?.timezone || state.user?.timezone || "";
-  if (breakAllowanceInput) breakAllowanceInput.value = user?.dailyBreakAllowanceMinutes || "60";
 
   modal.style.display = "flex";
   setTimeout(() => fullnameInput.focus(), 100);
 }
-
-// Break allowance modal helpers are temporarily disabled.
-// Re-enable these later when the feature is needed again.
-// function openBreakAllowanceModal(userId, currentAllowance) {
-//   const modal = document.getElementById("break-allowance-modal");
-//   if (!modal) return;
-//
-//   const userIdInput = document.getElementById("break-allowance-user-id");
-//   const allowanceInput = document.getElementById("break-allowance-minutes");
-//
-//   if (userIdInput) userIdInput.value = userId;
-//   if (allowanceInput) allowanceInput.value = currentAllowance || 60;
-//
-//   modal.style.display = "flex";
-//   setTimeout(() => allowanceInput.focus(), 100);
-// }
-//
-// function closeBreakAllowanceModal() {
-//   const modal = document.getElementById("break-allowance-modal");
-//   if (modal) modal.style.display = "none";
-// }
 
 function closeUserModal() {
   const modal = document.getElementById("user-modal");

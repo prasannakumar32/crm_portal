@@ -63,12 +63,6 @@ async function loadToday() {
   state.status = data.status;
   state.todayEvents = data.today;
 
-  // Break allowance is temporarily disabled.
-  // Re-enable later by restoring the relevant state and UI logic.
-  // if (data.breakAllowance) {
-  //   state.breakAllowance = data.breakAllowance;
-  // }
-
   updateDashboardValues();
 }
 
@@ -152,7 +146,6 @@ async function loadLeaves() {
     state.leaveData = data.leaves || [];
     return data;
   } catch (error) {
-    console.log("Leaves API not available, using empty data");
     state.leaveData = [];
     return { leaves: [] };
   }
@@ -227,20 +220,9 @@ async function loadEmployees() {
     state.users = state.employees;
     return { employees: state.employees };
   } catch (error) {
-    console.log("Employees API not available, using empty data");
     state.employees = [];
     state.users = [];
     return { employees: [] };
   }
 }
 
-// Break allowance API is temporarily disabled.
-// Re-enable this later when the business requirement comes back.
-// async function updateEmployeeBreakAllowance(employeeId, dailyBreakAllowanceMinutes) {
-//   if (!employeeId || dailyBreakAllowanceMinutes === undefined) return null;
-//   return apiJson(`/api/auth/employees/${employeeId}/break-allowance`, {
-//     method: "PUT",
-//     headers: { "Content-Type": "application/json" },
-//     body: JSON.stringify({ dailyBreakAllowanceMinutes }),
-//   });
-// }

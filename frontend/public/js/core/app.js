@@ -7,14 +7,12 @@ const SCRIPT_REGISTRY = Object.freeze([
   "js/pages/timesheet/timesheetform.js",
   "js/pages/timesheet/timesheet.js",
   "js/pages/timeoff/timeoff.js",
-  "js/pages/work-schedules/work-schedules.js",
   "js/pages/tasks/tasks.js",
   "js/pages/dashboard/loginform.js",
   "js/pages/dashboard/breakreasonform.js",
   "js/pages/timeoff/timeoffform.js",
   "js/pages/tasks/taskform.js",
   "js/pages/tasks/projectform.js",
-  "js/pages/work-schedules/workscheduleform.js",
 ]);
 
 const LOCAL_ASSET_VERSION = "20260827-3";
@@ -24,7 +22,6 @@ const PAGE_DEFINITIONS = Object.freeze({
   timesheets: { render: () => renderTimesheets() },
   timeoff: { render: () => renderTimeOff() },
   holidays: { render: () => renderHolidays() },
-  "work-schedules": { render: () => renderWorkSchedules() },
   tasks: { render: () => renderTasksPage() },
   "user-management": { render: () => renderEmployeeManagement() },
   "employee-timesheet": { render: () => renderEmployeeTimesheet() },
@@ -70,7 +67,7 @@ async function init() {
     if (page === "timeoff") {
       loadToday().catch(() => {});
       loadLeaves().catch(() => {});
-    } else if (page === "holidays" || page === "work-schedules" || page === "user-management" || page === "employee-timesheet") {
+    } else if (page === "holidays" || page === "user-management" || page === "employee-timesheet") {
       loadToday().catch(() => {});
     }
   });
@@ -105,8 +102,6 @@ async function init() {
     } else if (state.page === "timeoff") {
       await loadToday();
       await loadLeaves();
-    } else if (state.page === "work-schedules") {
-      await loadToday();
     }
   }
   render();

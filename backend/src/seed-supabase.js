@@ -239,7 +239,6 @@ async function seedDatabase() {
       createdEmployees.push({ ...data, username, fullName, role, location, timezone });
       console.log(`✅ Created employee: ${fullName} (${role}) - ${location}`);
       console.log(`   Username: ${username}`);
-      console.log(`   Password: ${password}`);
       console.log(`   ID: ${data.id}`);
       console.log("");
     }
@@ -300,17 +299,6 @@ async function seedDatabase() {
     console.log(`✅ Inserted ${projectsWithIds.length} sample project records.`);
 
     console.log("✅ Database seeding completed successfully!");
-    console.log("\n📋 Summary:");
-    console.log("─".repeat(50));
-    console.log("Employee 1: Prasanna - India");
-    console.log("  └─ Username: prasanna | Password: Prasanna@123");
-    console.log("");
-    console.log("Employee 2: Muthu (Admin) - Australia");
-    console.log("  └─ Username: muthu | Password: Muthu@123");
-    console.log("");
-    console.log("Employee 3: Kishanthi - Australia");
-    console.log("  └─ Username: kishanthi | Password: Kishanthi@123");
-    console.log("─".repeat(50));
     
     process.exit(0);
   } catch (error) {

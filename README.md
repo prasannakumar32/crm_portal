@@ -118,7 +118,6 @@ crm-portal/
 ### Additional Features
 - ✅ Timesheets and history tracking
 - ✅ Time off request management
-- ✅ Work schedules management
 - ✅ Task management with projects
 - ✅ Responsive modern UI design
 - ✅ Professional styling and animations

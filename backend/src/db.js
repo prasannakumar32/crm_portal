@@ -510,10 +510,12 @@ async function addTaskAttachment(id, attachment) {
   return normalizeTask(updatedTask);
 }
 
-async function getLeaves() {
-  const { data, error } = await supabase
-    .from('leaves')
-    .select('*');
+async function getLeaves(employeeId = null, includeAll = false) {
+  let query = supabase.from('leaves').select('*');
+  if (!includeAll && employeeId) {
+    query = query.eq('employee_id', String(employeeId));
+  }
+  const { data, error } = await query;
   
   if (error) {
     console.error('Error fetching leaves:', error);
@@ -602,29 +604,6 @@ async function deleteLeave(id) {
   return !error;
 }
 
-async function updateEmployeeBreakAllowance(employeeId, dailyBreakAllowanceMinutes) {
-  // Try employees table first
-  const { data, error: empError } = await supabase
-    .from('employees')
-    .update({ daily_break_allowance_minutes: dailyBreakAllowanceMinutes })
-    .eq('id', employeeId)
-    .select()
-    .single();
-  
-  if (data && !empError) return normalizeEmployee(data);
-  
-  // Try users table
-  const { data: userData, error: userError } = await supabase
-    .from('users')
-    .update({ daily_break_allowance_minutes: dailyBreakAllowanceMinutes })
-    .eq('id', employeeId)
-    .select()
-    .single();
-  
-  if (userData && !userError) return normalizeEmployee(userData);
-  
-  return null;
-}
 
 module.exports = {
   getEmployees,
@@ -652,5 +631,4 @@ module.exports = {
   createLeave,
   updateLeave,
   deleteLeave,
-  updateEmployeeBreakAllowance,
 };

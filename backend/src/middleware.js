@@ -5,7 +5,6 @@ function requireAuth(req, res, next) {
     }
     return next();
   }
-  console.log("Auth check failed - session:", req.session);
   return res.status(401).json({ error: "Not signed in. Please log in again." });
 }
 

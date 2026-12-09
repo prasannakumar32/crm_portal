@@ -123,6 +123,13 @@ router.put("/:id", async (req, res) => {
   const employee = await db.findEmployeeById(req.session.employeeId || req.session.userId);
   if (!employee) return res.status(401).json({ error: "Not signed in." });
 
+  const existingTask = await db.getTaskById(req.params.id);
+  if (!existingTask) return res.status(404).json({ error: "Task not found." });
+  const canManageTask = employee.role === "admin"
+    || String(existingTask.creatorId) === String(employee.id)
+    || String(existingTask.assigneeId) === String(employee.id);
+  if (!canManageTask) return res.status(403).json({ error: "You do not have permission to update this task." });
+
   const updates = {};
   const { title, description, status, assigneeId, dueDate, projectId, priority } = req.body || {};
   if (title !== undefined) updates.title = String(title).trim();

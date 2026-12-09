@@ -22,33 +22,43 @@ async function requireAdminForHoliday(req, res) {
 
 function recordAction(type) {
   return async (req, res) => {
-    const employeeId = req.session.employeeId || req.session.userId;
-    const employee = await db.findEmployeeById(employeeId);
-    const employeeTimeZone = employee && (employee.timezone || null);
-    const events = await db.getEventsForEmployee(employeeId);
-    const { status } = logic.getStatus(events, employeeTimeZone);
+    try {
+      const employeeId = req.session.employeeId || req.session.userId;
+      const employee = await db.findEmployeeById(employeeId);
+      if (!employee) return res.status(401).json({ error: "Employee session is invalid." });
 
-    const { timestampUtc, latitude, longitude, address, reason } = req.body || {};
-    const actionTime = new Date(timestampUtc);
-    if (!timestampUtc || Number.isNaN(actionTime.getTime())) {
-      return res.status(400).json({ error: "Please enter a valid time for this action." });
+      const employeeTimeZone = employee.timezone || null;
+      const events = await db.getEventsForEmployee(employeeId);
+      const { status, todayEvents } = logic.getStatus(events, employeeTimeZone);
+      if (!logic.canPerform(status, type, todayEvents)) {
+        return res.status(409).json({
+          error: `That action is not available while your attendance status is ${status.replaceAll("_", " ")}.`,
+        });
+      }
+
+      const { latitude, longitude, address, reason } = req.body || {};
+      const actionTime = new Date();
+
+      const event = await db.addEvent({
+        employeeId,
+        type,
+        timestampUtc: actionTime.toISOString(),
+        latitude: typeof latitude === "number" ? latitude : null,
+        longitude: typeof longitude === "number" ? longitude : null,
+        address: typeof address === "string" ? address.slice(0, 300) : null,
+        reason: typeof reason === "string" ? reason.trim().slice(0, 200) : null,
+      });
+      if (!event) return res.status(500).json({ error: "Unable to save the attendance action." });
+
+      const updated = await db.getEventsForEmployee(employeeId);
+      const { status: newStatus, todayEvents: updatedToday } = logic.getStatus(updated, employeeTimeZone);
+      const durations = logic.computeDurations(updatedToday);
+
+      return res.json({ event, status: newStatus, today: updatedToday, durations });
+    } catch (error) {
+      console.error("Attendance action failed:", error);
+      return res.status(500).json({ error: "Unable to complete the attendance action." });
     }
-
-    const event = await db.addEvent({
-      employeeId,
-      type,
-      timestampUtc: actionTime.toISOString(),
-      latitude: typeof latitude === "number" ? latitude : null,
-      longitude: typeof longitude === "number" ? longitude : null,
-      address: typeof address === "string" ? address.slice(0, 300) : null,
-      reason: typeof reason === "string" ? reason.trim().slice(0, 200) : null,
-    });
-
-    const updated = await db.getEventsForEmployee(employeeId);
-    const { status: newStatus, todayEvents } = logic.getStatus(updated, employeeTimeZone);
-    const durations = logic.computeDurations(todayEvents);
-
-    res.json({ event, status: newStatus, today: todayEvents, durations });
   };
 }
 
@@ -137,7 +147,9 @@ router.get("/history/employee/:employeeId", async (req, res) => {
 
 router.get("/leaves", async (req, res) => {
   try {
-    const leaves = await db.getLeaves();
+    const employeeId = req.session.employeeId || req.session.userId;
+    const employee = await db.findEmployeeById(employeeId);
+    const leaves = await db.getLeaves(employeeId, employee?.role === "admin");
     res.json({ leaves });
   } catch (error) {
     console.error("Error fetching leaves:", error);
@@ -175,10 +187,16 @@ router.post("/leaves", async (req, res) => {
 router.put("/leaves/:id", async (req, res) => {
   try {
     const { id } = req.params;
+    const employeeId = req.session.employeeId || req.session.userId;
+    const employee = await db.findEmployeeById(employeeId);
     const { name, type, location, startDate, endDate, reason, status } = req.body;
     const existingLeave = await db.getLeaveById(id);
     if (!existingLeave) {
       return res.status(404).json({ error: "Leave not found" });
+    }
+    const ownerId = existingLeave.employeeId || existingLeave.employee_id;
+    if (employee?.role !== "admin" && String(ownerId) !== String(employeeId)) {
+      return res.status(403).json({ error: "You can only update your own leave requests." });
     }
     const isHoliday = String(existingLeave.type || "").toLowerCase() === "holiday" || String(type || "").toLowerCase() === "holiday";
     if (isHoliday && !(await requireAdminForHoliday(req, res))) return;
@@ -203,9 +221,15 @@ router.put("/leaves/:id", async (req, res) => {
 router.delete("/leaves/:id", async (req, res) => {
   try {
     const { id } = req.params;
+    const employeeId = req.session.employeeId || req.session.userId;
+    const employee = await db.findEmployeeById(employeeId);
     const existingLeave = await db.getLeaveById(id);
     if (!existingLeave) {
       return res.status(404).json({ error: "Leave not found" });
+    }
+    const ownerId = existingLeave.employeeId || existingLeave.employee_id;
+    if (employee?.role !== "admin" && String(ownerId) !== String(employeeId)) {
+      return res.status(403).json({ error: "You can only delete your own leave requests." });
     }
     if (String(existingLeave.type || "").toLowerCase() === "holiday" && !(await requireAdminForHoliday(req, res))) return;
     const success = await db.deleteLeave(id);
