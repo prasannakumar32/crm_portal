@@ -3,6 +3,8 @@
 // CORE FUNCTIONS
 // ============================================================================
 
+let microsoftCallbackPromise = null;
+
 function hydrateProfileFromUser() {
   if (!state.user) {
     state.locationLabel = "Location unavailable";
@@ -491,13 +493,20 @@ function renderLogin() {
   root.innerHTML = renderLoginForm();
 
   setError(state.error);
+  const loginUrl = new URL(location.href);
+  const microsoftError = loginUrl.searchParams.get("microsoft_error");
+  if (microsoftError) {
+    setError(microsoftError);
+    loginUrl.searchParams.delete("microsoft_error");
+    history.replaceState(null, "", `${loginUrl.pathname}${loginUrl.search}${loginUrl.hash}`);
+  }
   
   // Microsoft login button handler
   const microsoftBtn = document.getElementById("microsoft-login-btn");
   if (microsoftBtn) {
     microsoftBtn.addEventListener("click", async () => {
       try {
-        window.location.href = "/api/auth/microsoft/login";
+        window.location.href = apiUrl("/api/auth/microsoft/login");
       } catch (err) {
         setError("Failed to initiate Microsoft login");
       }
@@ -509,9 +518,12 @@ function renderLogin() {
   const searchParams = new URLSearchParams(location.search);
   
   // Check if we have OAuth parameters in the URL
-  if (hashParams.has("access_token") || searchParams.has("access_token") || 
-      hashParams.has("error") || searchParams.has("error")) {
-    handleMicrosoftCallback();
+  if (hashParams.has("access_token") || searchParams.has("access_token")
+      || hashParams.has("error") || searchParams.has("error")
+      || hashParams.has("error_description") || searchParams.has("error_description")
+      || hashParams.has("error_code") || searchParams.has("error_code")
+      || hashParams.has("code") || searchParams.has("code")) {
+    if (!microsoftCallbackPromise) microsoftCallbackPromise = handleMicrosoftCallback();
   }
   
   const form = document.getElementById("login-form");
@@ -585,38 +597,30 @@ async function handleMicrosoftCallback() {
     const searchParams = new URLSearchParams(location.search);
     const hashParams = new URLSearchParams((location.hash || "").replace(/^#/, ""));
     const accessToken = searchParams.get("access_token") || hashParams.get("access_token");
-    const error = searchParams.get("error") || hashParams.get("error");
-    const errorDescription = searchParams.get("error_description") || hashParams.get("error_description") || "Unknown OAuth error";
+    const error = searchParams.get("error_description") || searchParams.get("error")
+      || searchParams.get("error_code")
+      || hashParams.get("error_description") || hashParams.get("error") || hashParams.get("error_code");
+
+    const callbackUrl = new URL(location.href);
+    for (const key of ["access_token", "refresh_token", "token_type", "expires_in", "provider_token", "provider_refresh_token", "code", "state", "error", "error_description", "error_code"]) {
+      callbackUrl.searchParams.delete(key);
+    }
+    history.replaceState(null, "", `${callbackUrl.pathname}${callbackUrl.search}`);
+
     if (error) {
-      console.error("[Microsoft OAuth] Callback returned an OAuth error", { error, errorDescription, href: location.href });
-      setError(`Microsoft sign-in failed: ${errorDescription}`);
+      setError(`Microsoft sign-in failed: ${error}`);
       return;
     }
 
     if (!accessToken) {
-      console.error("[Microsoft OAuth] No access token in callback URL", { href: location.href, search: location.search, hash: location.hash });
-      setError("Microsoft authentication failed - no access token received");
+      setError("Microsoft sign-in returned an unexpected authorization response. Check that Supabase is configured to use the implicit OAuth flow.");
       return;
     }
-    
-    // Use the access token to get user info from Supabase
-    const userInfo = await apiJson("/api/auth/microsoft/userinfo", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ accessToken }),
-    });
-    
-    
-    // Sync with our backend
+
     const data = await apiJson("/api/auth/microsoft/sync", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ 
-        email: userInfo.email, 
-        fullName: userInfo.fullName, 
-        microsoftUserId: userInfo.id,
-        accessToken: accessToken
-      }),
+      body: JSON.stringify({ accessToken }),
     });
     
     
@@ -626,11 +630,7 @@ async function handleMicrosoftCallback() {
     setPage("dashboard");
     await loadToday();
     await loadHistory();
-    
-    // Clear the hash
-    history.replaceState(null, null, ' ');
   } catch (err) {
-    console.error("[Microsoft OAuth] Callback error:", err);
     setError(`Microsoft authentication failed: ${err.error || err.message || "Unknown error"}`);
   }
 }

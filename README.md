@@ -35,6 +35,20 @@ The server listens on port 3333 by default; set `PORT=xxxx` to change it.
 5. Copy `.env.example` to `.env` and update with your credentials
 6. Run the SQL schema in `supabase-schema.sql` in Supabase SQL Editor to create tables
 7. Run `npm run seed` to populate initial users
+
+## Microsoft Sign-in Setup
+
+Microsoft sign-in is handled by Supabase Auth. The Supabase `/auth/v1/authorize` URL is a normal intermediate URL; it should redirect the browser to Microsoft and then back to the app.
+
+1. In Supabase, enable the **Azure (Microsoft)** provider and enter the Azure app's client ID and client secret.
+2. In the Azure app registration, add this exact redirect URI under **Web**:
+   `https://qijolfnxazrimboqkwqa.supabase.co/auth/v1/callback`
+3. In Supabase **Authentication → URL Configuration**, set the Site URL to the deployed app URL and add the exact app URL to the Redirect URLs allowlist:
+   `https://crm-portal-ha3l.onrender.com/`
+4. Ensure the Azure app returns an email claim (or `preferred_username`) for the signed-in user.
+5. Set `APP_URL` in the deployment environment to the canonical app URL, with no trailing path, e.g. `https://crm-portal-ha3l.onrender.com`.
+
+The app uses Supabase's implicit OAuth callback because the browser sends the returned Supabase access token to the backend for verification. If the Azure provider is not configured or the callback is not allowed, the login page displays an error instead of leaving users on a raw authorization URL.
 ## Deploy to Render.com
 
 1. **Push to GitHub**:

@@ -118,12 +118,13 @@ async function findEmployeeById(id) {
 
 async function findEmployeeByEmail(email) {
   if (!email) return null;
+  const normalizedEmail = String(email).trim().toLowerCase();
   
   // Check employees table first
   const { data: employee, error: empError } = await supabase
     .from('employees')
     .select('*')
-    .eq('microsoft_email', email)
+    .eq('microsoft_email', normalizedEmail)
     .single();
   
   if (employee && !empError) return normalizeEmployee(employee);
@@ -132,11 +133,26 @@ async function findEmployeeByEmail(email) {
   const { data: user, error: userError } = await supabase
     .from('users')
     .select('*')
-    .eq('microsoft_email', email)
+    .eq('microsoft_email', normalizedEmail)
     .single();
   
   if (user && !userError) return normalizeEmployee(user);
   
+  return null;
+}
+
+async function findEmployeeByMicrosoftUserId(microsoftUserId) {
+  if (!microsoftUserId) return null;
+
+  for (const table of ["employees", "users"]) {
+    const { data, error } = await supabase
+      .from(table)
+      .select("*")
+      .eq("microsoft_user_id", microsoftUserId)
+      .single();
+    if (data && !error) return normalizeEmployee(data);
+  }
+
   return null;
 }
 
@@ -610,6 +626,7 @@ module.exports = {
   findEmployeeByUsername,
   findEmployeeById,
   findEmployeeByEmail,
+  findEmployeeByMicrosoftUserId,
   createEmployee,
   updateEmployee,
   deleteEmployee,

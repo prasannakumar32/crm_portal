@@ -43,8 +43,11 @@ const enabledByStatus = {
 const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
 const API_BASE_URL = isLocalhost ? "http://localhost:3333" : window.location.origin;
 
+const initialHashPage = location.hash.slice(1);
+const storedPage = localStorage.getItem("crm-current-page");
+
 const state = {
-  page: location.hash.slice(1) || localStorage.getItem("crm-current-page") || "login",
+  page: /^[a-z][a-z-]*$/.test(initialHashPage) ? initialHashPage : storedPage || "login",
   employee: null,
   user: null,
   error: null,

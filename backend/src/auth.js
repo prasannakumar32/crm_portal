@@ -10,7 +10,7 @@ const router = express.Router();
 const USERNAME_RE = /^[a-zA-Z0-9_.]{3,32}$/;
 
 function getConfiguredAppUrl(req) {
-  const configured = process.env.APP_URL || process.env.PUBLIC_APP_URL || process.env.FRONTEND_URL || process.env.SUPABASE_REDIRECT_URL;
+  const configured = process.env.APP_URL || process.env.PUBLIC_APP_URL || process.env.FRONTEND_URL;
   if (configured) {
     return configured.replace(/\/+$/, "");
   }
@@ -23,6 +23,12 @@ function getConfiguredAppUrl(req) {
 function getMicrosoftOAuthRedirectUrl(req) {
   const appUrl = getConfiguredAppUrl(req);
   return new URL("/", appUrl).toString();
+}
+
+function getMicrosoftLoginErrorUrl(req) {
+  const url = new URL("/", getConfiguredAppUrl(req));
+  url.searchParams.set("microsoft_error", "Microsoft sign-in could not be started. Check the Azure provider settings in Supabase.");
+  return url.toString();
 }
 
 async function canManageEmployees(req, res, next) {
@@ -220,44 +226,61 @@ router.get("/microsoft/login", async (req, res) => {
     const redirectTo = getMicrosoftOAuthRedirectUrl(req);
 
     const { data, error } = await supabase.auth.signInWithOAuth({
-      provider: 'azure',
+      provider: "azure",
       options: {
         redirectTo,
-        scopes: 'openid profile email',
-        skipBrowserRedirect: false
+        scopes: "openid profile email",
       }
     });
 
-    if (error) {
-      console.error("Supabase OAuth error:", error);
-      throw error;
-    }
-
-    if (data.url) {
-      res.redirect(data.url);
-    } else {
-      console.error("No OAuth URL returned from Supabase");
-      res.status(500).json({ error: "Failed to initiate Microsoft login" });
-    }
+    if (error) throw error;
+    if (!data.url) throw new Error("Supabase did not return an OAuth URL.");
+    return res.redirect(302, data.url);
   } catch (err) {
-    console.error("Microsoft OAuth error:", err);
-    res.status(500).json({ error: "Failed to initiate Microsoft login" });
+    console.error("Microsoft OAuth initiation failed:", err.message || err);
+    return res.redirect(302, getMicrosoftLoginErrorUrl(req));
   }
 });
 
-// Microsoft OAuth Callback (handled via Supabase session)
 router.post("/microsoft/sync", async (req, res) => {
   try {
-    const { accessToken, email, fullName, microsoftUserId } = req.body || {};
-    
-    if (!email || !microsoftUserId) {
-      console.error("Microsoft sync error: Missing required fields", { email, microsoftUserId, hasAccessToken: !!accessToken });
-      return res.status(400).json({ error: "Missing required fields: email and microsoftUserId" });
+    const { accessToken } = req.body || {};
+    if (!accessToken) {
+      return res.status(400).json({ error: "Microsoft sign-in did not return an access token." });
     }
 
-    
+    const { data, error } = await supabase.auth.getUser(accessToken);
+    if (error || !data.user) {
+      return res.status(401).json({ error: "Microsoft sign-in could not be verified. Please try again." });
+    }
+
+    const microsoftUser = data.user;
+    const azureIdentity = microsoftUser.identities?.find((item) => item.provider === "azure");
+    if (microsoftUser.app_metadata?.provider !== "azure" && !azureIdentity) {
+      return res.status(403).json({ error: "This account did not sign in through Microsoft." });
+    }
+    const identity = azureIdentity?.identity_data || {};
+    const email = microsoftUser.email
+      || identity.email
+      || identity.preferred_username
+      || microsoftUser.user_metadata?.email
+      || microsoftUser.user_metadata?.preferred_username;
+    if (!email) {
+      return res.status(400).json({
+        error: "Microsoft did not provide an email address. Enable the email claim for the Azure app and try again.",
+      });
+    }
+
+    const fullName = microsoftUser.user_metadata?.full_name
+      || microsoftUser.user_metadata?.name
+      || identity.name
+      || [identity.given_name, identity.family_name].filter(Boolean).join(" ")
+      || email.split("@")[0];
+    const microsoftUserId = microsoftUser.id;
+
     // Try to find existing employee by email
-    let employee = await db.findEmployeeByEmail(email);
+    let employee = await db.findEmployeeByMicrosoftUserId(microsoftUserId);
+    if (!employee) employee = await db.findEmployeeByEmail(email);
 
     if (employee) {
       // Link Microsoft account to existing employee while preserving the backend-managed username.
@@ -266,7 +289,7 @@ router.post("/microsoft/sync", async (req, res) => {
         fullName: employee.fullName,
         role: employee.role,
         microsoftUserId: microsoftUserId,
-        microsoftEmail: email,
+        microsoftEmail: email.toLowerCase(),
       });
 
       req.session.employeeId = employee.id;
@@ -289,7 +312,8 @@ router.post("/microsoft/sync", async (req, res) => {
       const employees = await db.getEmployees();
       const role = employees.length === 0 ? "admin" : "employee";
       
-      const username = email.split('@')[0].replace(/[^a-zA-Z0-9_.]/g, '');
+      const username = email.split("@")[0].replace(/[^a-zA-Z0-9_.]/g, "").slice(0, 24)
+        || `microsoft_${microsoftUserId.slice(0, 8)}`;
       
       // Check if username exists, append number if needed
       let finalUsername = username;
@@ -304,15 +328,17 @@ router.post("/microsoft/sync", async (req, res) => {
       employee = await db.createEmployee({
         username: finalUsername,
         passwordHash,
-        fullName: fullName || email.split('@')[0],
+        fullName,
         role,
         microsoftUserId: microsoftUserId,
-        microsoftEmail: email,
+        microsoftEmail: email.toLowerCase(),
         location: null,
         timezone: null,
         dailyBreakAllowanceMinutes: 60,
       });
-
+      if (!employee) {
+        return res.status(500).json({ error: "Unable to create your employee account. Please contact an administrator." });
+      }
 
       req.session.employeeId = employee.id;
       req.session.userId = employee.id;
@@ -332,39 +358,7 @@ router.post("/microsoft/sync", async (req, res) => {
     }
   } catch (err) {
     console.error("Microsoft sync error:", err.message || err);
-    res.status(500).json({ error: "Failed to sync Microsoft user: " + (err.message || "Unknown error") });
-  }
-});
-
-// Get user info from access token
-router.post("/microsoft/userinfo", async (req, res) => {
-  try {
-    const { accessToken } = req.body || {};
-    
-    if (!accessToken) {
-      return res.status(400).json({ error: "Missing access token" });
-    }
-
-    // Use Supabase to get user info from the access token
-    const { data, error } = await supabase.auth.getUser(accessToken);
-
-    if (error || !data.user) {
-      console.error("Failed to get user info:", error);
-      return res.status(400).json({ error: "Invalid access token" });
-    }
-
-    const user = data.user;
-    const email = user.email;
-    const fullName = user.user_metadata?.full_name || user.user_metadata?.name || email.split('@')[0];
-
-    res.json({
-      id: user.id,
-      email: email,
-      fullName: fullName,
-    });
-  } catch (err) {
-    console.error("User info error:", err);
-    res.status(500).json({ error: "Failed to get user info" });
+    res.status(500).json({ error: "Failed to complete Microsoft sign-in. Please try again." });
   }
 });
 
