@@ -3535,6 +3535,45 @@ body {
   padding: 24px;
 }
 
+.leave-form-error {
+  display: none;
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #fff1f2;
+  color: #b91c1c;
+  border-left: 3px solid #ef4444;
+  font-size: 13px;
+}
+
+.leave-form-error.visible {
+  display: block;
+}
+
+.attendance-time-zones {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.attendance-time-zones div {
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid #dbe7ea;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 12px;
+}
+
+@media (max-width: 520px) {
+  .attendance-time-zones {
+    grid-template-columns: 1fr;
+  }
+}
+
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(220px, 1fr));

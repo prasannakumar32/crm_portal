@@ -25,6 +25,10 @@ function renderBreakReasonForm() {
         </div>
         <form id="attendance-time-form">
           <label class="field-block"><span>Enter time</span><input id="attendance-time" type="datetime-local" required /></label>
+          <div class="attendance-time-zones" aria-live="polite">
+            <div><strong id="attendance-user-zone-label">Local time</strong><span id="attendance-user-zone-preview">—</span></div>
+            <div><strong>India</strong><span id="attendance-ist-zone-preview">—</span></div>
+          </div>
           <div class="modal-actions"><button class="btn btn-ghost" type="button" id="cancel-attendance-time">Cancel</button><button class="btn btn-primary" type="submit">Save time</button></div>
         </form>
       </div>

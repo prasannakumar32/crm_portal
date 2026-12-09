@@ -127,10 +127,23 @@ function getUserTimeZone() {
 }
 
 function getDisplayTimeZoneLabel() {
-  const zone = getUserTimeZone();
+  return getTimeZoneAbbreviation(new Date(), getUserTimeZone());
+}
+
+function getTimeZoneAbbreviation(date = new Date(), timeZone = getUserTimeZone()) {
+  const zone = normalizeTimeZone(timeZone);
   if (zone === "Asia/Kolkata") return "IST";
-  if (zone === "Australia/Sydney") return "AEST";
   if (zone === "UTC") return "UTC";
+  if (zone === "Australia/Sydney") {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      timeZoneName: "short",
+      hour: "2-digit",
+    }).formatToParts(date);
+    const name = parts.find((part) => part.type === "timeZoneName")?.value || "";
+    if (name.includes("GMT+11") || name === "AEDT") return "AEDT";
+    if (name.includes("GMT+10") || name === "AEST") return "AEST";
+  }
   return zone;
 }
 

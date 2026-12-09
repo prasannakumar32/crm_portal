@@ -664,11 +664,50 @@ function openAttendanceTimeModal(endpoint) {
   const title = document.getElementById("attendance-time-title");
   if (!modal || !form || !input) return;
 
-  title.textContent = `${actionTextMap[endpoint] || "Attendance action"} time`;
-  input.value = new Date().toISOString().slice(0, 16);
+  const actionLabel = actionTextMap[endpoint] || "Attendance action";
+  title.textContent = `${actionLabel.charAt(0).toUpperCase()}${actionLabel.slice(1)} time`;
+  const zone = getUserTimeZone();
+  const localParts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: zone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date()).reduce((values, part) => ({ ...values, [part.type]: part.value }), {});
+  input.value = `${localParts.year}-${localParts.month}-${localParts.day}T${localParts.hour}:${localParts.minute}`;
+  input.max = `${localParts.year}-${localParts.month}-${localParts.day}T${localParts.hour}:${localParts.minute}`;
+  const userZoneLabel = document.getElementById("attendance-user-zone-label");
+  if (userZoneLabel) userZoneLabel.textContent = getTimeZoneAbbreviation(new Date(), zone);
+  updateAttendanceTimeZonePreviews(input.value);
   form.dataset.endpoint = endpoint;
   modal.style.display = "flex";
   input.focus();
+}
+
+function updateAttendanceTimeZonePreviews(localValue) {
+  const userPreview = document.getElementById("attendance-user-zone-preview");
+  const istPreview = document.getElementById("attendance-ist-zone-preview");
+  if (!localValue || (!userPreview && !istPreview)) return;
+  const [date, localTime] = localValue.split("T");
+  if (!date || !localTime) return;
+
+  let iso;
+  if (typeof userTimeToUtcIso === "function") {
+    iso = userTimeToUtcIso(date, localTime);
+  } else {
+    iso = new Date(localValue).toISOString();
+  }
+  const dateObj = new Date(iso);
+  if (Number.isNaN(dateObj.getTime())) return;
+  const zone = getUserTimeZone();
+  if (userPreview) {
+    userPreview.textContent = `${formatDate(dateObj.toISOString(), zone)} · ${formatTime(dateObj.toISOString(), zone)} ${getTimeZoneAbbreviation(dateObj, zone)}`;
+  }
+  if (istPreview) {
+    istPreview.textContent = `${formatDate(dateObj.toISOString(), IST_TIME_ZONE)} · ${formatTime(dateObj.toISOString(), IST_TIME_ZONE)} IST`;
+  }
 }
 
 function closeAttendanceTimeModal() {
@@ -900,6 +939,10 @@ function attachDashboardListeners() {
 
   const attendanceTimeForm = document.getElementById("attendance-time-form");
   if (attendanceTimeForm) {
+    const attendanceTimeInput = document.getElementById("attendance-time");
+    if (attendanceTimeInput) {
+      attendanceTimeInput.addEventListener("input", () => updateAttendanceTimeZonePreviews(attendanceTimeInput.value));
+    }
     attendanceTimeForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       const time = document.getElementById("attendance-time").value;
@@ -907,7 +950,11 @@ function attachDashboardListeners() {
       const endpoint = attendanceTimeForm.dataset.endpoint;
       const reason = attendanceTimeForm.dataset.reason;
       closeAttendanceTimeModal();
-      await performAction(endpoint, { timestampUtc: new Date(time).toISOString(), ...(reason ? { reason } : {}) });
+      const [date, localTime] = time.split("T");
+      const timestampUtc = typeof userTimeToUtcIso === "function"
+        ? userTimeToUtcIso(date, localTime)
+        : new Date(time).toISOString();
+      await performAction(endpoint, { timestampUtc, ...(reason ? { reason } : {}) });
       delete attendanceTimeForm.dataset.reason;
     });
   }
@@ -1154,8 +1201,15 @@ function openLeaveModal(leaveId, holidayMode = false) {
   if (reasonLabel) reasonLabel.childNodes[0].textContent = holidayMode ? "Description " : "Reason ";
   if (submitButton) submitButton.textContent = holidayMode ? (leave ? "Save Holiday" : "Create Holiday") : "Submit Request";
   if (locationInput) locationInput.value = leave?.location || state.user?.location || "Australia";
-  if (dateInput) dateInput.value = leave?.startDate || new Date().toISOString().slice(0, 10);
-  if (endDateInput) endDateInput.value = leave?.endDate || leave?.startDate || new Date().toISOString().slice(0, 10);
+  const today = getDateKeyInTimeZone();
+  if (dateInput) {
+    dateInput.value = leave?.startDate || today;
+    dateInput.min = today;
+  }
+  if (endDateInput) {
+    endDateInput.value = leave?.endDate || leave?.startDate || today;
+    endDateInput.min = dateInput?.value || today;
+  }
   if (reasonInput) reasonInput.value = leave?.reason || "";
   if (statusInput) {
     if (isAdmin) {
@@ -1183,6 +1237,17 @@ function attachLeaveModalListeners() {
   const cancelModal = document.getElementById("cancel-leave");
   if (cancelModal) cancelModal.addEventListener("click", closeLeaveModal);
 
+  const startDateInput = document.getElementById("leave-date");
+  const endDateInput = document.getElementById("leave-end-date");
+  if (startDateInput && endDateInput) {
+    startDateInput.addEventListener("change", () => {
+      endDateInput.min = startDateInput.value;
+      if (endDateInput.value && endDateInput.value < startDateInput.value) {
+        endDateInput.value = startDateInput.value;
+      }
+    });
+  }
+
   const leaveOverlay = document.getElementById("leave-modal");
   if (leaveOverlay) {
     leaveOverlay.addEventListener("click", (event) => {
@@ -1197,17 +1262,36 @@ function attachLeaveModalListeners() {
     leaveForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (leaveForm.dataset.saving === "true") return;
+      const errorBox = document.getElementById("leave-form-error");
+      const showLeaveError = (message) => {
+        if (errorBox) {
+          errorBox.textContent = message;
+          errorBox.classList.add("visible");
+        }
+        showErrorNotification(message);
+      };
       const leaveId = document.getElementById("leave-id").value;
       const payload = {
-        name: document.getElementById("leave-name").value,
+        name: document.getElementById("leave-name").value.trim(),
         type: document.getElementById("leave-type").value,
-        location: document.getElementById("leave-location").value,
+        location: document.getElementById("leave-location").value.trim(),
         startDate: document.getElementById("leave-date").value,
         endDate: document.getElementById("leave-end-date").value,
-        reason: document.getElementById("leave-reason").value,
+        reason: document.getElementById("leave-reason").value.trim(),
         status: document.getElementById("leave-status").value || "Requested",
       };
-      if (!payload.name || !payload.startDate || !payload.endDate || !payload.reason) return;
+      if (errorBox) {
+        errorBox.textContent = "";
+        errorBox.classList.remove("visible");
+      }
+      if (!payload.name || !payload.startDate || !payload.endDate || !payload.reason) {
+        showLeaveError("Please complete all required leave details.");
+        return;
+      }
+      if (payload.endDate < payload.startDate) {
+        showLeaveError("End date cannot be before start date.");
+        return;
+      }
       leaveForm.dataset.saving = "true";
       try {
         if (leaveId) {

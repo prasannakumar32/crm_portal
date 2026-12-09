@@ -29,15 +29,36 @@ function recordAction(type) {
 
       const employeeTimeZone = employee.timezone || null;
       const events = await db.getEventsForEmployee(employeeId);
-      const { status, todayEvents } = logic.getStatus(events, employeeTimeZone);
-      if (!logic.canPerform(status, type, todayEvents)) {
+      const suppliedTime = req.body?.timestampUtc;
+      let actionTime = new Date();
+      if (suppliedTime) {
+        actionTime = new Date(suppliedTime);
+        if (Number.isNaN(actionTime.getTime())) {
+          return res.status(400).json({ error: "Please enter a valid check-in or check-out time." });
+        }
+      }
+      if (actionTime.getTime() > Date.now() + 30000) {
+        return res.status(400).json({ error: "Attendance time cannot be in the future." });
+      }
+
+      const actionDateKey = logic.userDateKey(actionTime.toISOString(), employeeTimeZone);
+      const todayKey = logic.userDateKey(new Date().toISOString(), employeeTimeZone);
+      const targetStatus = actionDateKey === todayKey
+        ? logic.getStatus(events, employeeTimeZone)
+        : logic.getStatusForDate(events, actionDateKey, employeeTimeZone);
+      const status = targetStatus.status;
+      const dayEvents = targetStatus.todayEvents || targetStatus.dayEvents || [];
+      if (!logic.canPerform(status, type, dayEvents)) {
         return res.status(409).json({
           error: `That action is not available while your attendance status is ${status.replaceAll("_", " ")}.`,
         });
       }
+      const lastEvent = dayEvents[dayEvents.length - 1];
+      if (lastEvent && actionTime.getTime() < new Date(lastEvent.timestampUtc).getTime()) {
+        return res.status(400).json({ error: "Attendance time must be after the previous event for that day." });
+      }
 
       const { latitude, longitude, address, reason } = req.body || {};
-      const actionTime = new Date();
 
       const event = await db.addEvent({
         employeeId,
@@ -165,17 +186,20 @@ router.post("/leaves", async (req, res) => {
     if (!name || !startDate || !endDate || !reason) {
       return res.status(400).json({ error: "Missing required fields" });
     }
+    if (String(endDate) < String(startDate)) {
+      return res.status(400).json({ error: "End date cannot be before start date." });
+    }
     if (String(leaveType).toLowerCase() === "holiday" && !(await requireAdminForHoliday(req, res))) return;
     const leave = await db.createLeave({
       employeeId: employee.id,
       employeeName: employee.fullName || employee.username || "Employee",
-      name: name || (employee.fullName ? `${employee.fullName}'s leave` : "Leave request"),
+      name: `${name}`.trim(),
       type: leaveType,
       location: location || employee.location || "India",
       startDate,
       endDate,
-      reason,
-      status: status || "Pending",
+      reason: `${reason}`.trim(),
+      status: employee.role === "admin" ? (status || "Pending") : "Requested",
     });
     res.json({ leave });
   } catch (error) {
@@ -194,6 +218,9 @@ router.put("/leaves/:id", async (req, res) => {
     if (!existingLeave) {
       return res.status(404).json({ error: "Leave not found" });
     }
+    if (startDate && endDate && String(endDate) < String(startDate)) {
+      return res.status(400).json({ error: "End date cannot be before start date." });
+    }
     const ownerId = existingLeave.employeeId || existingLeave.employee_id;
     if (employee?.role !== "admin" && String(ownerId) !== String(employeeId)) {
       return res.status(403).json({ error: "You can only update your own leave requests." });
@@ -209,7 +236,7 @@ router.put("/leaves/:id", async (req, res) => {
       startDate,
       endDate,
       reason,
-      status,
+      status: employee?.role === "admin" ? (status || existingLeave.status || "Pending") : (existingLeave.status || "Requested"),
     });
     res.json({ leave });
   } catch (error) {

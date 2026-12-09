@@ -15,7 +15,7 @@ const SCRIPT_REGISTRY = Object.freeze([
   "js/pages/tasks/projectform.js",
 ]);
 
-const LOCAL_ASSET_VERSION = "20261209-1";
+const LOCAL_ASSET_VERSION = "20261209-2";
 
 const PAGE_DEFINITIONS = Object.freeze({
   dashboard: { render: () => renderDashboard() },

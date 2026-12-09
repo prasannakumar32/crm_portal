@@ -88,6 +88,26 @@ function todaysEvents(events, timeZone = DEFAULT_TIME_ZONE) {
   return events.filter((e) => userDateKey(e.timestampUtc, timeZone) === today);
 }
 
+function eventsForDate(events, dateKey, timeZone = DEFAULT_TIME_ZONE) {
+  return events
+    .filter((event) => userDateKey(event.timestampUtc, timeZone) === dateKey)
+    .sort((a, b) => new Date(a.timestampUtc) - new Date(b.timestampUtc));
+}
+
+function getStatusForDate(events, dateKey, timeZone = DEFAULT_TIME_ZONE) {
+  const dayEvents = eventsForDate(events, dateKey, timeZone);
+  const last = dayEvents[dayEvents.length - 1];
+
+  let status = "not_checked_in";
+  if (last) {
+    if (last.type === "check_in") status = "checked_in";
+    else if (last.type === "break_start") status = "on_break";
+    else if (last.type === "break_end") status = "checked_in";
+    else if (last.type === "check_out") status = "checked_out";
+  }
+  return { status, dayEvents };
+}
+
 // Given a user's full event history, return today's events plus derived status.
 function getStatus(events, timeZone = DEFAULT_TIME_ZONE) {
   const today = todaysEvents(events, timeZone);
@@ -210,6 +230,8 @@ module.exports = {
   userDateKey,
   todaysEvents,
   getStatus,
+  eventsForDate,
+  getStatusForDate,
   canPerform,
   computeDurations,
   buildDailySummaries,

@@ -604,22 +604,30 @@ function addDaysToDateKey(dateKey, days) {
 function userTimeToUtcIso(date, time, timeZone = getUserTimeZone()) {
   const [year, month, day] = date.split("-").map(Number);
   const [hour, minute] = time.split(":").map(Number);
-  const utcGuess = Date.UTC(year, month - 1, day, hour, minute);
-  const localParts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(new Date(utcGuess)).reduce((values, part) => ({ ...values, [part.type]: part.value }), {});
-  const representedUtc = Date.UTC(
-    Number(localParts.year),
-    Number(localParts.month) - 1,
-    Number(localParts.day),
-    Number(localParts.hour),
-    Number(localParts.minute)
-  );
-  return new Date(utcGuess - (representedUtc - utcGuess)).toISOString();
+  let utcGuess = Date.UTC(year, month - 1, day, hour, minute);
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const localParts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(new Date(utcGuess)).reduce((values, part) => ({ ...values, [part.type]: part.value }), {});
+    const representedUtc = Date.UTC(
+      Number(localParts.year),
+      Number(localParts.month) - 1,
+      Number(localParts.day),
+      Number(localParts.hour),
+      Number(localParts.minute)
+    );
+    const desiredUtc = Date.UTC(year, month - 1, day, hour, minute);
+    const adjustment = desiredUtc - representedUtc;
+    if (adjustment === 0) break;
+    utcGuess += adjustment;
+  }
+
+  return new Date(utcGuess).toISOString();
 }
